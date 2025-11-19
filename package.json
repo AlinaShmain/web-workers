@@ -1,0 +1,13 @@
+{
+  "name": "web-workers",
+  "version": "1.0.0",
+  "description": "",
+  "license": "ISC",
+  "author": "",
+  "scripts": {
+    "dev": "live-server --open=./"
+  },
+  "devDependencies": {
+    "live-server": "^1.2.2"
+  }
+}
