@@ -46,22 +46,29 @@
     <script>
         if (window.Worker) {
             let worker = null;
+            let taskCount = 0;
+            const maxTasks = 3;
 
             document
             .getElementById("start")
             .addEventListener("click", function () {
                 if (!worker) {
+                    taskCount = 0;
                     worker = new Worker("./thread.js");
 
                     worker.onmessage = function (e) {
-                        document.getElementById("result").innerHTML = e.data;
+                        document.getElementById("result").innerHTML += e.data + "<br>";
 
                         const spinner = document.querySelector('.spinner');
                         spinner.classList.remove('spinning');
                         spinner.style.display = 'none';
 
-                        worker.terminate();
-                        worker = null;
+                        taskCount++;
+                        if (taskCount >= maxTasks) {
+                            worker.terminate();
+                            worker = null;
+                            console.log("Worker terminated after", maxTasks, "tasks");
+                        }
                     };
 
                     worker.onerror = function (e) {
