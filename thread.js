@@ -1,17 +1,32 @@
-self.onmessage = function(e) {
-    const slowFunction = (timeout = 3000) => {
-        let start = performance.now();
-        let x = 0;
-        let i = 0;
-        do {
-            i += 1;
-            x += (Math.random() - 0.5) * i;
-        } while (performance.now() - start < timeout);
-        console.log("end", x);
-        return "Hello from thread!";
-    };
+let subWorker = null;
 
-    const result = slowFunction(3000);
+self.onmessage = function(e) {
+    console.log("got task from main", e.data);
     
-    self.postMessage(result);
+    if (!subWorker) {
+        subWorker = new Worker('./thread2.js');
+        
+        subWorker.onmessage = function(subE) {
+            console.log("got result from thread2.js", subE.data);
+            self.postMessage(subE.data);
+        };
+        
+        subWorker.onerror = function(err) {
+            console.error("sub-worker error", err.message);
+            self.postMessage("error in thread2.js" + err.message);
+                if (subWorker) {
+                    subWorker.terminate();
+                    subWorker = null;
+                }
+            };
+    }
+    
+    subWorker.postMessage(e.data);
 };
+
+self.addEventListener('close', function() {
+    if (subWorker) {
+        subWorker.terminate();
+        subWorker = null;
+    }
+});
