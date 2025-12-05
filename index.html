@@ -59,6 +59,7 @@
       const resultDiv = document.getElementById("result");
       const statusDiv = document.getElementById("status");
       const spinner = document.querySelector(".spinner");
+      const startButton = document.getElementById("start");
 
       let serviceWorker;
 
@@ -172,7 +173,7 @@
         });
       })();
 
-      document.getElementById("start").addEventListener("click", function () {
+      startButton.addEventListener("click", function () {
         resultDiv.innerHTML = "";
         spinner.style.display = "block";
         spinner.classList.add("spinning");
