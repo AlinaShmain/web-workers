@@ -37,6 +37,7 @@
   <body>
     <button id="start">Start!</button>
     <button id="unregister">Unregister Service Worker</button>
+    <div id="status">SW status: Not registered</div>
     <div>
       <svg
         class="spinner"
@@ -52,7 +53,6 @@
         />
       </svg>
     </div>
-    <div id="status">SW status: Not registered</div>
     <div id="result"></div>
 
     <script>
@@ -61,6 +61,8 @@
       const spinner = document.querySelector(".spinner");
 
       let serviceWorker;
+
+      const broadcastChannel = new BroadcastChannel('sw_control_channel');
 
       function sendMessageToSW(message) {
         if (serviceWorker && serviceWorker.postMessage) {
@@ -81,6 +83,7 @@
               );
               await navigator.serviceWorker.ready;
             }
+
             return {
               registration: registration, // ServiceWorkerRegistration
               container: navigator.serviceWorker, // ServiceWorkerContainer
@@ -98,23 +101,65 @@
         }
       };
 
+      function updateUIStatus(active) {
+        if (active) {
+          statusDiv.innerHTML = 'SW status: <span class="sw-status-active">Active</span>';
+          startButton.disabled = false;
+        } else {
+          statusDiv.innerHTML = 'SW status: <span class="sw-status-inactive">Inactive</span>';
+          startButton.disabled = true;
+          resultDiv.innerHTML = "";
+          spinner.classList.remove("spinning");
+          spinner.style.display = "none";
+        }
+      }
+
+      function setupControllerMonitoring() {
+        updateUIStatus(!!serviceWorker.controller);
+        
+        serviceWorker.addEventListener('controllerchange', () => {
+          const isActive = !!serviceWorker.controller;
+          console.log('Controller changed:', isActive);
+          updateUIStatus(isActive);
+
+          if (isActive) {
+            broadcastChannel.postMessage({ type: 'SW_ACTIVATED' });
+          }
+        });
+      }
+
+      broadcastChannel.onmessage = (event) => {
+        if (event.data.type === 'SW_UNREGISTERED') {
+          console.log('Received notification that SW was unregistered in another tab.');
+          updateUIStatus(false);
+        }
+        
+        if (event.data.type === 'SW_ACTIVATED') {
+          console.log('Received notification that SW was activated in another tab.');
+          updateUIStatus(true);
+        }
+      };
+
       (async () => {
         serviceWorker = await getServiceWorker("./sw.js", { scope: "./" });
+
         if (!serviceWorker) {
           resultDiv.innerHTML =
             "Service Worker not supported or failed to register";
           return;
         }
         console.log(serviceWorker);
-        statusDiv.innerHTML = "SW registered. Requesting cache...";
+
+        setupControllerMonitoring();
+
+        resultDiv.innerHTML = "SW registered. Requesting cache...";
 
         serviceWorker.addEventListener("message", function (event) {
           const data = event.data;
           console.log("Main: Received from SW", data);
 
           if (data.type === "RESULT") {
-            resultDiv.innerHTML = data.result;
-            statusDiv.innerHTML = data.cached ? " (from cache)" : " (fresh)";
+            resultDiv.innerHTML = data.result + (data.cached ? " (from cache)" : " (fresh)");
             spinner.classList.remove("spinning");
             spinner.style.display = "none";
           }
@@ -129,7 +174,6 @@
 
       document.getElementById("start").addEventListener("click", function () {
         resultDiv.innerHTML = "";
-        statusDiv.innerHTML = "";
         spinner.style.display = "block";
         spinner.classList.add("spinning");
         sendMessageToSW({
@@ -146,10 +190,12 @@
             serviceWorker.registration.unregister().then(function (success) {
               if (success) {
                 console.log("SW unregistered");
-                statusDiv.innerHTML = "SW unregistered.";
-                resultDiv.innerHTML = "";
-                spinner.classList.remove("spinning");
-                spinner.style.display = "none";
+
+                broadcastChannel.postMessage({
+                  type: 'SW_UNREGISTERED'
+                });
+
+                updateUIStatus(false);
                 serviceWorker = null;
               }
             });

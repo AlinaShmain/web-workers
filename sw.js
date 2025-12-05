@@ -23,6 +23,11 @@ function sendResultToClients(result) {
     });
 }
 
+self.addEventListener('activate', async (evt) => {
+    console.log('activate', evt);
+    evt.waitUntil(self.clients.claim());
+});
+
 self.addEventListener('message', function(event) {
     const data = event.data;
     console.log('SW: Received message', data);
