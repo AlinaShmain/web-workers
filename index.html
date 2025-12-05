@@ -1,96 +1,207 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Web Worker Example</title>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Service Worker Example</title>
     <style>
-        @keyframes spinner {
-            0% {
-                transform: scale(.1) rotate(0deg);
-                fill: currentColor;
-            }
-            33% {
-                transform: scale(1) rotate(150deg);
-                fill: transparent;
-            }
-            66% {
-                transform: scale(1) rotate(210deg);
-                fill: transparent;
-            }
-            100% {
-                transform: scale(.1) rotate(360deg);
-                fill: currentColor;
-            }
+      @keyframes spinner {
+        0% {
+          transform: scale(0.1) rotate(0deg);
+          fill: currentColor;
         }
+        33% {
+          transform: scale(1) rotate(150deg);
+          fill: transparent;
+        }
+        66% {
+          transform: scale(1) rotate(210deg);
+          fill: transparent;
+        }
+        100% {
+          transform: scale(0.1) rotate(360deg);
+          fill: currentColor;
+        }
+      }
 
-        .spinner {
-            color: rgb(6, 75, 67);
-            display: none;
-        }
+      .spinner {
+        color: rgb(6, 75, 67);
+        display: none;
+      }
 
-        .spinner.spinning {
-            animation: spinner 1.5s infinite linear;
-        }
+      .spinner.spinning {
+        animation: spinner 1.5s infinite linear;
+      }
     </style>
-</head>
-<body>
+  </head>
+  <body>
     <button id="start">Start!</button>
+    <button id="unregister">Unregister Service Worker</button>
+    <div id="status">SW status: Not registered</div>
     <div>
-        <svg class="spinner" xmlns="http://www.w3.org/2000/svg" width="64" height="56" fill="currentColor">
-            <path stroke="currentColor" stroke-width="4" d="M3.464 30a4 4 0 0 1 0-4L16 4.287a4 4 0 0 1 3.464-2h25.072a4 4 0 0 1 3.464 2L60.536 26a4 4 0 0 1 0 4L48 51.713a4 4 0 0 1-3.464 2H19.464a4 4 0 0 1-3.464-2L3.464 30Z"/>
-        </svg>
+      <svg
+        class="spinner"
+        xmlns="http://www.w3.org/2000/svg"
+        width="64"
+        height="56"
+        fill="currentColor"
+      >
+        <path
+          stroke="currentColor"
+          stroke-width="4"
+          d="M3.464 30a4 4 0 0 1 0-4L16 4.287a4 4 0 0 1 3.464-2h25.072a4 4 0 0 1 3.464 2L60.536 26a4 4 0 0 1 0 4L48 51.713a4 4 0 0 1-3.464 2H19.464a4 4 0 0 1-3.464-2L3.464 30Z"
+        />
+      </svg>
     </div>
     <div id="result"></div>
 
     <script>
-        if (window.Worker) {
-            let worker = null;
-            let taskCount = 0;
-            const maxTasks = 3;
+      const resultDiv = document.getElementById("result");
+      const statusDiv = document.getElementById("status");
+      const spinner = document.querySelector(".spinner");
+      const startButton = document.getElementById("start");
 
-            document
-            .getElementById("start")
-            .addEventListener("click", function () {
-                if (!worker) {
-                    taskCount = 0;
-                    worker = new Worker("./thread.js");
+      let serviceWorker;
 
-                    worker.onmessage = function (e) {
-                        document.getElementById("result").innerHTML += e.data + "<br>";
+      const broadcastChannel = new BroadcastChannel('sw_control_channel');
 
-                        const spinner = document.querySelector('.spinner');
-                        spinner.classList.remove('spinning');
-                        spinner.style.display = 'none';
-
-                        taskCount++;
-                        if (taskCount >= maxTasks) {
-                            worker.terminate();
-                            worker = null;
-                            console.log("Worker terminated after", maxTasks, "tasks");
-                        }
-                    };
-
-                    worker.onerror = function (e) {
-                        console.error("Worker error", e.message);
-
-                        const spinner = document.querySelector('.spinner');
-                        spinner.classList.remove('spinning');
-                        spinner.style.display = 'none';
-
-                        worker.terminate();
-                        worker = null;
-                    };
-                }
-
-                const spinner = document.querySelector('.spinner');
-                spinner.style.display = 'block';
-                spinner.classList.add('spinning');
-                worker.postMessage(5);
-            });
+      function sendMessageToSW(message) {
+        if (serviceWorker && serviceWorker.postMessage) {
+          serviceWorker.postMessage(message);
         } else {
-            document.getElementById("result").innerHTML = "No Web Worker support";
+          console.error("No Service Worker available");
         }
+      }
+
+      const getServiceWorker = async (scriptURL, options) => {
+        if ("serviceWorker" in navigator) {
+          try {
+            let registration = await navigator.serviceWorker.getRegistration();
+            if (!registration) {
+              registration = await navigator.serviceWorker.register(
+                scriptURL,
+                options
+              );
+              await navigator.serviceWorker.ready;
+            }
+
+            return {
+              registration: registration, // ServiceWorkerRegistration
+              container: navigator.serviceWorker, // ServiceWorkerContainer
+              controller: registration.active, // ServiceWorker
+              addEventListener: navigator.serviceWorker.addEventListener.bind(
+                navigator.serviceWorker
+              ),
+              postMessage: registration.active.postMessage.bind(
+                registration.active
+              ),
+            };
+          } catch (error) {
+            console.error(`Registration failed with ${error}`);
+          }
+        }
+      };
+
+      function updateUIStatus(active) {
+        if (active) {
+          statusDiv.innerHTML = 'SW status: <span class="sw-status-active">Active</span>';
+          startButton.disabled = false;
+        } else {
+          statusDiv.innerHTML = 'SW status: <span class="sw-status-inactive">Inactive</span>';
+          startButton.disabled = true;
+          resultDiv.innerHTML = "";
+          spinner.classList.remove("spinning");
+          spinner.style.display = "none";
+        }
+      }
+
+      function setupControllerMonitoring() {
+        updateUIStatus(!!serviceWorker.controller);
+        
+        serviceWorker.addEventListener('controllerchange', () => {
+          const isActive = !!serviceWorker.controller;
+          console.log('Controller changed:', isActive);
+          updateUIStatus(isActive);
+
+          if (isActive) {
+            broadcastChannel.postMessage({ type: 'SW_ACTIVATED' });
+          }
+        });
+      }
+
+      broadcastChannel.onmessage = (event) => {
+        if (event.data.type === 'SW_UNREGISTERED') {
+          console.log('Received notification that SW was unregistered in another tab.');
+          updateUIStatus(false);
+        }
+        
+        if (event.data.type === 'SW_ACTIVATED') {
+          console.log('Received notification that SW was activated in another tab.');
+          updateUIStatus(true);
+        }
+      };
+
+      (async () => {
+        serviceWorker = await getServiceWorker("./sw.js", { scope: "./" });
+
+        if (!serviceWorker) {
+          resultDiv.innerHTML =
+            "Service Worker not supported or failed to register";
+          return;
+        }
+        console.log(serviceWorker);
+
+        setupControllerMonitoring();
+
+        resultDiv.innerHTML = "SW registered. Requesting cache...";
+
+        serviceWorker.addEventListener("message", function (event) {
+          const data = event.data;
+          console.log("Main: Received from SW", data);
+
+          if (data.type === "RESULT") {
+            resultDiv.innerHTML = data.result + (data.cached ? " (from cache)" : " (fresh)");
+            spinner.classList.remove("spinning");
+            spinner.style.display = "none";
+          }
+        });
+
+        sendMessageToSW({
+          type: "GET_CACHE",
+          function: "slowFunction",
+          params: { timeout: 3000, data: 5 },
+        });
+      })();
+
+      startButton.addEventListener("click", function () {
+        resultDiv.innerHTML = "";
+        spinner.style.display = "block";
+        spinner.classList.add("spinning");
+        sendMessageToSW({
+          type: "RUN_FUNCTION",
+          function: "slowFunction",
+          params: { timeout: 3000, data: 5 },
+        });
+      });
+
+      document
+        .getElementById("unregister")
+        .addEventListener("click", function () {
+          if (serviceWorker && serviceWorker.registration) {
+            serviceWorker.registration.unregister().then(function (success) {
+              if (success) {
+                console.log("SW unregistered");
+
+                broadcastChannel.postMessage({
+                  type: 'SW_UNREGISTERED'
+                });
+
+                updateUIStatus(false);
+                serviceWorker = null;
+              }
+            });
+          }
+        });
     </script>
-</body>
+  </body>
 </html>
